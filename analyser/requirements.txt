@@ -1,0 +1,6 @@
+# Sovereign Match Analyser - Python 3.11+
+# Tkinter comes with Python (on Linux: sudo apt install python3-tk)
+opencv-python>=4.8
+Pillow>=10.0
+# Optional: bar charts in the Stats window. Everything else works without it.
+matplotlib>=3.7
