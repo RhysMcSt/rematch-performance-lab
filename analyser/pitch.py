@@ -340,18 +340,18 @@ class PitchPanel(ttk.Frame):
         self.player_cb.bind("<<ComboboxSelected>>", lambda e: (self.kind.set("ours"),
                                                                 self.focus_main()))
         self.half = tk.BooleanVar(value=bool(settings.get("pitch_half_view", False)))
-        ttk.Checkbutton(bar, text="Attacking half", variable=self.half, takefocus=0,
+        ttk.Checkbutton(bar, text="Attack half", variable=self.half, takefocus=0,
                         command=self._half_toggled).pack(side="right")
         bar2 = ttk.Frame(self)
         bar2.pack(fill="x", padx=4, pady=2)
-        ttk.Button(bar2, text="Copy from previous", takefocus=0,
+        ttk.Button(bar2, text="Copy previous", takefocus=0,
                    command=self.copy_previous).pack(side="left")
         ttk.Button(bar2, text="Clear", takefocus=0, command=self.clear).pack(side="left", padx=3)
-        ttk.Button(bar2, text="◀ Prev diagram", takefocus=0,
+        ttk.Button(bar2, text="◀ Prev", takefocus=0,
                    command=lambda: self._jump(-1)).pack(side="left")
-        ttk.Button(bar2, text="Next diagram ▶", takefocus=0,
+        ttk.Button(bar2, text="Next ▶", takefocus=0,
                    command=lambda: self._jump(1)).pack(side="left", padx=3)
-        ttk.Button(bar2, text="Export PNG…", takefocus=0,
+        ttk.Button(bar2, text="PNG…", takefocus=0,
                    command=self.on_export).pack(side="right")
 
         self.canvas = tk.Canvas(self, bg=GRASS_OUT, highlightthickness=0, height=300)

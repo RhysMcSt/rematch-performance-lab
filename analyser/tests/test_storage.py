@@ -145,6 +145,23 @@ class TestStorage(unittest.TestCase):
         rows = st.play_rows(a, {"shot_outcomes": ["Woodwork"]})
         self.assertEqual([r["ended_in_shot"] for r in rows], ["Yes", "No"])
 
+    def test_annotations_round_trip(self):
+        a = sample_analysis()
+        a.annotations = [st.Annotation("arrow", 100, 0.2, 0.3, 0.6, 0.5, hold=30),
+                         st.Annotation("ring", 120, 0.5, 0.5)]
+        path = self.tmp / "m.analysis.json"
+        st.save_analysis(a, path)
+        b = st.load_analysis(path)
+        self.assertEqual([(x.kind, x.frame, x.hold) for x in b.annotations],
+                         [("arrow", 100, 30), ("ring", 120, 45)])
+        self.assertAlmostEqual(b.annotations[0].x2, 0.6)
+        self.assertTrue(b.annotations[0].visible_at(100) and b.annotations[0].visible_at(129))
+        self.assertFalse(b.annotations[0].visible_at(130) or b.annotations[0].visible_at(99))
+        old = json.loads(path.read_text())
+        del old["annotations"]                      # files saved before this feature still load
+        path.write_text(json.dumps(old))
+        self.assertEqual(st.load_analysis(path).annotations, [])
+
     def test_load_folder_skips_broken(self):
         st.save_analysis(sample_analysis(), self.tmp / "a.analysis.json")
         sub = self.tmp / "sub"

@@ -83,6 +83,7 @@ DEFAULT_SETTINGS = {
     "bookmark_labels": ["runner starts", "pass played", "first touch", "shot", "goal"],
     "spot_positions": DEFAULT_SPOT_POSITIONS,
     "autosave_seconds": 30,
+    "annotation_hold_frames": 45,  # how long a drawing on the video stays visible
     "cache_mb": 300,           # memory used to cache decoded frames
     "reopen_last_clip": True,  # open the last clip automatically on start-up
     "last_video": "",
@@ -275,6 +276,39 @@ class Diagram:
 
 
 @dataclass
+class Annotation:
+    """A drawing ON the video picture, for review. Positions are 0..1 of the
+    video frame (x across, y down), so they stay put when the window resizes.
+    kind: 'arrow' (solid), 'dashed' (dashed arrow) or 'ring' (circle at x1,y1).
+    It is shown from `frame` for `hold` frames (the picture moves on, so a
+    drawing only makes sense for a moment)."""
+    kind: str
+    frame: int
+    x1: float
+    y1: float
+    x2: float = 0.0
+    y2: float = 0.0
+    hold: int = 45
+    id: str = field(default_factory=new_id)
+
+    def visible_at(self, frame: int) -> bool:
+        return self.frame <= frame < self.frame + max(1, self.hold)
+
+    def to_dict(self) -> dict:
+        d = asdict(self)
+        for k in ("x1", "y1", "x2", "y2"):
+            d[k] = round(d[k], 4)
+        return d
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Annotation":
+        a = cls(**_pick(cls, data))
+        a.frame, a.hold = int(a.frame), int(a.hold)
+        a.x1, a.y1, a.x2, a.y2 = map(float, (a.x1, a.y1, a.x2, a.y2))
+        return a
+
+
+@dataclass
 class VideoInfo:
     filename: str = ""
     fps: float = 0.0
@@ -295,6 +329,7 @@ class Analysis:
         self.plays: list[Play] = []
         self.bookmarks: list[Bookmark] = []
         self.diagrams: dict[int, Diagram] = {}  # frame number -> diagram
+        self.annotations: list[Annotation] = []  # drawings on the video picture
         self.created = now_iso()
         self.last_frame = 0          # where you were when you closed the clip
         self.extra: dict = {}        # unknown top-level keys, kept on save
@@ -348,6 +383,7 @@ class Analysis:
             "plays": [p.to_dict(fps) for p in self.sorted_plays()],
             "bookmarks": [b.to_dict(fps) for b in self.sorted_bookmarks()],
             "diagrams": [self.diagrams[f].to_dict(fps) for f in sorted(self.diagrams)],
+            "annotations": [x.to_dict() for x in sorted(self.annotations, key=lambda x: x.frame)],
             "ui": {"last_frame": self.last_frame},
         })
         return d
@@ -368,10 +404,11 @@ class Analysis:
         for dd in data.get("diagrams", []):
             diag = Diagram.from_dict(dd)
             a.diagrams[diag.frame] = diag
+        a.annotations = [Annotation.from_dict(x) for x in data.get("annotations", [])]
         a.created = data.get("created", a.created)
         a.last_frame = int(data.get("ui", {}).get("last_frame", 0) or 0)
         known = {"schema_version", "app", "created", "modified", "coordinate_system",
-                 "video", "plays", "bookmarks", "diagrams", "ui"}
+                 "video", "plays", "bookmarks", "diagrams", "annotations", "ui"}
         a.extra = {k: v for k, v in data.items() if k not in known}
         return a
 

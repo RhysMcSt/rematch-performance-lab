@@ -26,7 +26,7 @@ from tkinter import filedialog, messagebox, ttk
 from exporting import compose_review_png
 from pitch import PitchPanel
 from player import PlayerPanel, play_colour
-from storage import (APP_NAME, VIDEO_EXTENSIONS, Analysis, Bookmark, Play, VideoInfo,
+from storage import (APP_NAME, VIDEO_EXTENSIONS, Analysis, Annotation, Bookmark, Play, VideoInfo,
                      analysis_path_for, export_csv, format_time, load_analysis,
                      load_folder, load_settings,
                      normalise_settings, save_analysis, save_settings)
@@ -47,8 +47,11 @@ class App:
         self.dirty = False  # True when there are unsaved changes
 
         root.title(APP_NAME)
-        root.geometry("1500x900")
-        root.minsize(1000, 650)
+        # Fit the screen: a fixed 1500x900 window would hang off a small laptop display.
+        sw, sh = root.winfo_screenwidth(), root.winfo_screenheight()
+        w, h = min(1500, sw - 40), min(900, sh - 110)
+        root.geometry(f"{w}x{h}+10+10")
+        root.minsize(min(1000, w), min(650, h))
 
         self.status = ttk.Label(root, text="Ready", anchor="w", relief="sunken")
         self.status.pack(fill="x", side="bottom")
@@ -57,6 +60,10 @@ class App:
         self.split = ttk.PanedWindow(root, orient="horizontal")
         self.split.pack(fill="both", expand=True)
         self.player = PlayerPanel(self.split, on_frame_change=self.on_frame_change)
+        self.player.annotations_for = self.annotations_at
+        self.player.on_annotate = self.add_annotation
+        self.player.on_annotation_delete = self.delete_annotation
+        self.player.on_annotations_clear = self.clear_annotations
         self.split.add(self.player, weight=3)
         self.side = ttk.PanedWindow(self.split, orient="vertical")
         self.split.add(self.side, weight=2)
@@ -79,7 +86,12 @@ class App:
                                             on_rename=self.rename_bookmark,
                                             on_delete=self.delete_bookmark)
         # start with the pitch taking ~55% of the side panel's height
-        root.after(150, lambda: self.side.sashpos(0, int(self.side.winfo_height() * 0.55)))
+        def initial_layout():
+            self.side.sashpos(0, int(self.side.winfo_height() * 0.55))
+            # give the right-hand panel enough room for the pitch toolbar
+            self.split.sashpos(0, min(self.split.winfo_width() - 600,
+                                      int(self.split.winfo_width() * 0.6)))
+        root.after(150, initial_layout)
         self.tabs.add(self.form, text="Play")
         self.tabs.add(self.plays_list, text="Plays")
         self.tabs.add(self.bookmarks_list, text="Key moments")
@@ -121,6 +133,7 @@ class App:
                        command=self.open_stats)
         m.add_cascade(label="Stats", menu=st)
         h = tk.Menu(m, tearoff=0)
+        h.add_command(label="Tagging rules (our definitions)…", command=self.show_rules)
         h.add_command(label="Keyboard shortcuts", command=self.show_help)
         m.add_cascade(label="Help", menu=h)
         self.root.config(menu=m)
@@ -141,6 +154,7 @@ class App:
             "<t>": lambda: self.quick_type("Tiki-taka"), "<T>": lambda: self.quick_type("Tiki-taka"),
             "<m>": lambda: self.quick_type("Missile"), "<M>": lambda: self.quick_type("Missile"),
             "<k>": self.add_bookmark, "<K>": self.add_bookmark,
+            "<d>": self.toggle_draw, "<D>": self.toggle_draw,
         }
         for n in range(1, 10):  # 1..9 pick the missile spot in Settings order
             keys[f"<Key-{n}>"] = lambda n=n: self.quick_spot(n)
@@ -292,6 +306,34 @@ class App:
         self.pitch.refresh_settings()
         self.refresh_all()
         self.set_status("Settings saved")
+
+    def show_rules(self):
+        """Show / edit the team's tagging rules (tagging_rules.md next to app.py)."""
+        path = Path(__file__).with_name("tagging_rules.md")
+        top = tk.Toplevel(self.root)
+        top.title("Tagging rules")
+        top.geometry("640x460")
+        text = tk.Text(top, wrap="word", font=("TkDefaultFont", 11), padx=8, pady=8, undo=True)
+        text.pack(fill="both", expand=True)
+        try:
+            text.insert("1.0", path.read_text(encoding="utf-8"))
+        except OSError:
+            text.insert("1.0", "# Sovereign tagging rules\n")
+
+        def save():
+            try:
+                path.write_text(text.get("1.0", "end").rstrip() + "\n", encoding="utf-8")
+                note.configure(text="Saved")
+            except OSError as e:
+                note.configure(text=f"Could not save: {e}")
+
+        bar = ttk.Frame(top)
+        bar.pack(fill="x", padx=8, pady=6)
+        ttk.Button(bar, text="Save", command=save).pack(side="left")
+        ttk.Button(bar, text="Close", command=top.destroy).pack(side="left", padx=6)
+        note = ttk.Label(bar, text="You can edit this text.", foreground="#666")
+        note.pack(side="left")
+        top.bind("<Escape>", lambda e: top.destroy())
 
     def show_help(self):
         messagebox.showinfo(APP_NAME, HELP_TEXT, parent=self.root)
@@ -509,7 +551,8 @@ class App:
         img = compose_review_png(
             rgb, diagram, self.settings.get("spot_positions", {}),
             title=f"{self.video_path.stem}  ·  frame {frame}  ·  {format_time(frame / self.fps)}",
-            subtitle="   ".join(sub), half=self.pitch.half.get())
+            subtitle="   ".join(sub), half=self.pitch.half.get(),
+            annotations=self.annotations_at(frame))
         img.save(out)
         self.set_status(f"Exported {Path(out).name}")
 
@@ -549,6 +592,47 @@ class App:
 
         threading.Thread(target=work, daemon=True).start()
         poll()
+
+    # --- drawings on the video (review arrows) -------------------------------
+
+    def annotations_at(self, frame: int):
+        return [a for a in self.analysis.annotations if a.visible_at(frame)] \
+            if self.analysis else []
+
+    def toggle_draw(self):
+        if self.analysis is None:
+            return
+        on = not self.player.draw_mode.get()
+        self.player.set_draw_mode(on)
+        self.set_status("Draw mode ON: drag = arrow, Ctrl+drag = dashed arrow, click = circle, "
+                        "right-click = delete. Press D to stop." if on else "Draw mode off")
+
+    def add_annotation(self, kind, x1, y1, x2, y2):
+        if self.analysis is None:
+            return
+        hold = int(self.settings.get("annotation_hold_frames", 45))
+        self.analysis.annotations.append(
+            Annotation(kind, self.player.current, x1, y1, x2, y2, hold))
+        self.mark_dirty()
+        self.player.redraw_annotations()
+
+    def delete_annotation(self, ann_id):
+        a = self.analysis
+        before = len(a.annotations)
+        a.annotations = [x for x in a.annotations if x.id != ann_id]
+        if len(a.annotations) != before:
+            self.mark_dirty()
+            self.player.redraw_annotations()
+
+    def clear_annotations(self):
+        """Remove every drawing visible on the current frame."""
+        if self.analysis is None:
+            return
+        shown = {x.id for x in self.annotations_at(self.player.current)}
+        if shown:
+            self.analysis.annotations = [x for x in self.analysis.annotations if x.id not in shown]
+            self.mark_dirty()
+            self.player.redraw_annotations()
 
     # --- bookmarks ---------------------------------------------------------
 
@@ -611,6 +695,8 @@ Tagging
   T / M               tiki-taka / missile
   1 / 2 / 3           missile spot (Dot / D / Inner, order from Settings)
   K                   key moment (bookmark) at this frame
+  D                   draw-on-video mode: drag = arrow, Ctrl+drag = dashed
+                      arrow, click = circle, right-click = delete a drawing
 
 Pitch (see the pitch panel)
   Click               place marker  ·  drag = move  ·  right-click = delete

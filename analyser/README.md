@@ -120,6 +120,29 @@ scrub. On the timeline you'll see:
 - **Export PNG…** (Ctrl+E) saves the full-resolution frame and the diagram side
   by side, with the clip name, time and play, ready to drop into the team chat.
 
+### Drawing on the video (for review)
+
+Press **D** (or tick **Draw on video**) and the video turns into a drawing board:
+
+| Mouse | Action |
+|---|---|
+| Drag | solid yellow arrow |
+| Ctrl (or Alt) + drag | dashed blue arrow |
+| Click | red circle |
+| Right-click a drawing | delete it |
+
+A drawing is saved on the frame you drew it on and stays visible for the next 45 frames
+(about 3/4 of a second), because the camera moves on. Change this with
+`"annotation_hold_frames"` in `settings.json`. **Clear drawings** removes whatever is
+showing. Drawings are included in the exported PNG when you export a frame they are
+visible on. Press **D** again to go back to normal.
+
+### Tagging rules
+
+**Help > Tagging rules** shows the team's definitions (when a play starts, what counts as
+a pass, how to word triggers). You can edit it there and press Save. It's stored in
+`tagging_rules.md` next to `app.py`.
+
 ### Settings
 
 **File > Settings** edits the roster (default Rhys, Jenson, Gstebbs, Figure, JC),
@@ -168,6 +191,7 @@ A "shot" is any outcome you flagged `[shot]` in Settings (plus Goal).
 | `player.py` | video panel, timeline, playback |
 | `video.py` | frame-accurate reading with OpenCV, frame cache, .mp4 clip export |
 | `tagging.py` | play form, plays list, key-moments list |
+| `tagging_rules.md` | the team's tagging definitions (editable in the app) |
 | `pitch.py` | pitch drawing (screen and PNG) and the clickable pitch panel |
 | `exporting.py` | frame + diagram PNG |
 | `stats.py` | stats maths (`compute_stats`) and the stats window |
