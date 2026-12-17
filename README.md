@@ -1,5 +1,7 @@
 # Rematch Performance Lab — MVP
 
+> **New: Sovereign Match Analyser (desktop, offline).** A Tkinter app for frame-by-frame tagging of tiki-taka and missile plays, pitch diagrams and stats. See [`analyser/README.md`](analyser/README.md). Run it with `cd analyser && python app.py`.
+
 An iPhone-friendly, hosted-first starter for analysing Rematch gameplay videos.
 
 ## Status
