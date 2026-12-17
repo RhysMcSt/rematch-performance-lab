@@ -10,13 +10,15 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from storage import MISSILE, TIKI_TAKA
+from storage import MISSILE, TIKI_TAKA, outcomes_from_text, outcomes_to_text
 
 FIELDS = [
     ("roster", "Roster (our players)",
      "One name per line. Used for the tick boxes, 'finished by' and pitch markers."),
     ("play_types", "Play types",
      f"'{TIKI_TAKA}' and '{MISSILE}' are always kept: the stats rely on them."),
+    ("outcomes", "Outcomes",
+     "Add [shot] after outcomes that count as a shot. 'Goal' always stays."),
     ("missile_spots", "Missile spots",
      "Order = shortcut keys: 1st line is key 1, 2nd is key 2, and so on."),
     ("bookmark_labels", "Key-moment labels",
@@ -40,8 +42,9 @@ class SettingsDialog:
             grid.columnconfigure(col, weight=1)
             ttk.Label(grid, text=title, font=("TkDefaultFont", 10, "bold")).grid(
                 row=0, column=col, sticky="w", padx=6)
-            box = tk.Text(grid, width=22, height=12, wrap="none", undo=True)
-            box.insert("1.0", "\n".join(settings.get(key, [])))
+            box = tk.Text(grid, width=28 if key == "outcomes" else 20, height=14, wrap="none", undo=True)
+            box.insert("1.0", outcomes_to_text(settings) if key == "outcomes"
+                       else "\n".join(settings.get(key, [])))
             box.grid(row=1, column=col, sticky="nsew", padx=6, pady=4)
             ttk.Label(grid, text=hint, wraplength=180, foreground="#666", justify="left").grid(
                 row=2, column=col, sticky="nw", padx=6)
@@ -63,6 +66,10 @@ class SettingsDialog:
     def _ok(self):
         values = {}
         for key, box in self.boxes.items():
+            if key == "outcomes":
+                values["outcomes"], values["shot_outcomes"] = outcomes_from_text(
+                    box.get("1.0", "end"))
+                continue
             lines = [ln.strip() for ln in box.get("1.0", "end").splitlines()]
             values[key] = [ln for ln in lines if ln]
         if not values["roster"]:

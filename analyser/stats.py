@@ -20,8 +20,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from storage import (GOAL, MISSILE, OUTCOMES, SHOT_OUTCOMES, TIKI_TAKA, Analysis,
-                     export_csv, load_folder)
+from storage import (DEFAULT_OUTCOMES, GOAL, MISSILE, TIKI_TAKA, Analysis, export_csv,
+                     load_folder, shot_set)
 
 NO_OUTCOME = "(no outcome)"
 NO_SPOT = "(no spot)"
@@ -37,6 +37,7 @@ def fmt_pct(value: float | None) -> str:
 
 def compute_stats(analyses: list[Analysis], settings: dict | None = None) -> dict:
     settings = settings or {}
+    SHOT_OUTCOMES = shot_set(settings)
     plays = [p for a in analyses for p in a.plays]
 
     # --- Missile: attempts / shots / goals per spot ---
@@ -76,7 +77,10 @@ def compute_stats(analyses: list[Analysis], settings: dict | None = None) -> dic
     # --- Outcomes by play type ---
     type_order = list(settings.get("play_types", [])) or []
     types = type_order + sorted({p.play_type for p in plays} - set(type_order))
-    outcome_cols = OUTCOMES + [NO_OUTCOME]
+    configured = list(settings.get("outcomes") or DEFAULT_OUTCOMES)
+    # outcomes that appear in old files but are no longer in Settings still get a column
+    extra = sorted({p.outcome for p in plays if p.outcome and p.outcome not in configured})
+    outcome_cols = configured + extra + [NO_OUTCOME]
     table = {t: Counter() for t in types}
     for p in plays:
         table.setdefault(p.play_type, Counter())[p.outcome or NO_OUTCOME] += 1
@@ -184,7 +188,7 @@ class StatsWindow:
             title="Export plays.csv", initialdir=str(self.folder), initialfile="plays.csv",
             defaultextension=".csv", filetypes=[("CSV", "*.csv")], parent=self.top)
         if out:
-            n = export_csv(analyses, out)
+            n = export_csv(analyses, out, self.settings)
             messagebox.showinfo("Export", f"Wrote {n} plays from {len(analyses)} clips to\n{out}",
                                 parent=self.top)
 
@@ -278,9 +282,19 @@ class StatsWindow:
         o = s["outcomes"]
         types = [t for t in o["types"] if sum(o["table"].get(t, Counter()).values())]
         left = [0] * len(types)
-        colours = SERIES[:len(OUTCOMES)] + [NEUTRAL]
-        for k, colour in zip(o["columns"], colours):
-            vals = [o["table"][t].get(k, 0) for t in types]
+        # The palette has 8 colours: show the 7 most common outcomes and fold the
+        # rest into "Other outcomes" (the Outcomes table tab still shows everything).
+        totals = {k: sum(o["table"][t].get(k, 0) for t in types) for k in o["columns"]}
+        named = [k for k in o["columns"] if k != NO_OUTCOME]
+        keep = set(sorted(named, key=lambda k: -totals[k])[:7])
+        series = [(k, [o["table"][t].get(k, 0) for t in types]) for k in o["columns"] if k in keep]
+        rest = [sum(o["table"][t].get(k, 0) for k in o["columns"] if k not in keep)
+                for t in types]
+        if any(rest):
+            series.append(("Other outcomes", rest))
+        for (k, vals), colour in zip(series, SERIES + [NEUTRAL]):
+            if k in ("Other outcomes", NO_OUTCOME):
+                colour = NEUTRAL
             if not any(vals):
                 continue
             ax2.barh(types, vals, left=left, color=colour, label=k, edgecolor="white",

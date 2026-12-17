@@ -13,7 +13,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from player import play_colour
-from storage import MISSILE, OUTCOMES, Analysis, Play, format_time
+from storage import MISSILE, Analysis, Play, format_time
 
 NONE_CHOICE = "—"
 
@@ -134,8 +134,7 @@ class PlayForm(ttk.Frame):
         row += 1
 
         label("Outcome")
-        self.outcome_cb = ttk.Combobox(f, textvariable=self.outcome_var, state="readonly",
-                                       values=[NONE_CHOICE] + OUTCOMES)
+        self.outcome_cb = ttk.Combobox(f, textvariable=self.outcome_var, state="readonly")
         self.outcome_cb.grid(row=row, column=1, sticky="ew", padx=4)
         self.outcome_cb.bind("<<ComboboxSelected>>", lambda e: self.focus_main())
         row += 1
@@ -178,6 +177,8 @@ class PlayForm(ttk.Frame):
         self.type_cb.configure(values=s["play_types"])
         self.spot_cb.configure(values=s["missile_spots"])
         self.finisher_cb.configure(values=[NONE_CHOICE] + s["roster"])
+        # an old play may use an outcome that has since been removed: keep it selectable
+        self.outcome_cb.configure(values=[NONE_CHOICE] + s["outcomes"])
         if triggers is not None:
             self.trigger_cb.configure(values=triggers)
         # player tick boxes: keep ticks for names that still exist
@@ -218,6 +219,8 @@ class PlayForm(ttk.Frame):
         self.spot_var.set(play.missile_spot)
         self.trigger_var.set(play.trigger)
         self.passes_var.set(str(play.passes))
+        if play.outcome and play.outcome not in self.settings["outcomes"]:
+            self.outcome_cb.configure(values=[NONE_CHOICE] + self.settings["outcomes"] + [play.outcome])
         self.outcome_var.set(play.outcome or NONE_CHOICE)
         self.finisher_var.set(play.finisher or NONE_CHOICE)
         self.pressure_var.set(play.under_pressure)

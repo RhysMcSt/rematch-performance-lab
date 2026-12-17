@@ -123,10 +123,16 @@ scrub. On the timeline you'll see:
 ### Settings
 
 **File > Settings** edits the roster (default Rhys, Jenson, Gstebbs, Figure, JC),
-play types, missile spots and key-moment labels. They're stored in
+play types, outcomes, missile spots and key-moment labels. They're stored in
 `settings.json` next to `app.py`. The order of the missile spots sets the
 1/2/3… keys. "Tiki-taka" and "Missile" always stay in the play types because the
 stats rely on them.
+
+**Outcomes:** one per line. Put `[shot]` after the ones that count as a shot (for
+example `Hit post [shot]`). The stats use that for "ended in a shot". `Goal` is always
+kept and always counts as a shot. The starting list is only a guess, so change it to
+match the game. If you remove an outcome, plays already tagged with it keep it, and the
+stats still show it as its own column.
 
 To draw a new missile spot on the pitch, add it under `"spot_positions"` in
 `settings.json`. Positions run 0 to 1 (x from our goal line to theirs, y from
@@ -150,7 +156,7 @@ Reads every `*.analysis.json` in the chosen folder and its sub-folders:
 - **Triggers**: most common cues (ignoring capitals and extra spaces), with goals
 - **Charts** (if matplotlib is installed)
 
-"Shot" means Goal, Shot saved, Shot blocked or Shot off target.
+A "shot" is any outcome you flagged `[shot]` in Settings (plus Goal).
 
 ---
 

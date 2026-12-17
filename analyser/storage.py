@@ -42,19 +42,23 @@ APP_NAME = "Sovereign Match Analyser"
 TIKI_TAKA = "Tiki-taka"
 MISSILE = "Missile"
 
-# Outcomes are fixed on purpose: the stats (conversion %, "ended in a shot")
-# depend on knowing exactly what each one means.
-OUTCOMES = [
+# Outcomes are editable in Settings. Each one can be flagged as a "shot": the
+# stats use that for "% ending in a shot". "Goal" always exists and is always a
+# shot: conversion % depends on it. These defaults are only a starting point.
+GOAL = "Goal"
+DEFAULT_OUTCOMES = [
     "Goal",
     "Shot saved",
     "Shot blocked",
     "Shot off target",
+    "Hit post / bar",
     "Intercepted",
+    "Tackled",
     "Lost possession",
-    "Foul",
+    "Out of play",
+    "Second ball / rebound",
 ]
-GOAL = "Goal"
-SHOT_OUTCOMES = {"Goal", "Shot saved", "Shot blocked", "Shot off target"}
+DEFAULT_SHOT_OUTCOMES = ["Goal", "Shot saved", "Shot blocked", "Shot off target", "Hit post / bar"]
 
 VIDEO_EXTENSIONS = (".mp4", ".webm", ".mov", ".mkv", ".m4v")
 ANALYSIS_SUFFIX = ".analysis.json"
@@ -73,6 +77,8 @@ DEFAULT_SPOT_POSITIONS = {
 DEFAULT_SETTINGS = {
     "roster": ["Rhys", "Jenson", "Gstebbs", "Figure", "JC"],
     "play_types": ["Tiki-taka", "Missile", "Counter", "Other"],
+    "outcomes": DEFAULT_OUTCOMES,
+    "shot_outcomes": DEFAULT_SHOT_OUTCOMES,
     "missile_spots": ["Dot", "D", "Inner"],
     "bookmark_labels": ["runner starts", "pass played", "first touch", "shot", "goal"],
     "spot_positions": DEFAULT_SPOT_POSITIONS,
@@ -444,7 +450,7 @@ def load_settings(path: Path = SETTINGS_PATH) -> dict:
 
 def normalise_settings(settings: dict) -> dict:
     """Tidy lists (strip blanks/duplicates) and keep the types Stats needs."""
-    for key in ("roster", "play_types", "missile_spots", "bookmark_labels"):
+    for key in ("roster", "play_types", "missile_spots", "bookmark_labels", "outcomes"):
         seen, clean = set(), []
         for item in settings.get(key, []):
             item = str(item).strip()
@@ -455,7 +461,40 @@ def normalise_settings(settings: dict) -> dict:
     for required in (MISSILE, TIKI_TAKA):
         if required not in settings["play_types"]:
             settings["play_types"].insert(0, required)
+    if GOAL not in settings["outcomes"]:
+        settings["outcomes"].insert(0, GOAL)
+    # shots: only names that are real outcomes, and Goal is always one
+    shots = {str(x).strip().lower() for x in settings.get("shot_outcomes", [])} | {GOAL.lower()}
+    settings["shot_outcomes"] = [o for o in settings["outcomes"] if o.lower() in shots]
     return settings
+
+
+def shot_set(settings: dict | None = None) -> set[str]:
+    """The outcome names that count as a shot."""
+    if not settings:
+        return set(DEFAULT_SHOT_OUTCOMES)
+    return set(settings.get("shot_outcomes") or DEFAULT_SHOT_OUTCOMES) | {GOAL}
+
+
+def outcomes_to_text(settings: dict) -> str:
+    """Settings box text: one outcome per line, ' [shot]' marks the shots."""
+    shots = shot_set(settings)
+    return "\n".join(o + (" [shot]" if o in shots else "") for o in settings["outcomes"])
+
+
+def outcomes_from_text(text: str) -> tuple[list[str], list[str]]:
+    """Inverse of outcomes_to_text -> (outcomes, shot outcomes)."""
+    outcomes, shots = [], []
+    for line in text.splitlines():
+        line = line.strip()
+        is_shot = line.lower().endswith("[shot]")
+        if is_shot:
+            line = line[:-6].strip()
+        if line:
+            outcomes.append(line)
+            if is_shot:
+                shots.append(line)
+    return outcomes, shots
 
 
 def save_settings(settings: dict, path: Path = SETTINGS_PATH) -> None:
@@ -473,9 +512,10 @@ CSV_COLUMNS = [
 ]
 
 
-def play_rows(analysis: Analysis) -> list[dict]:
+def play_rows(analysis: Analysis, settings: dict | None = None) -> list[dict]:
     """One flat dict per play, ready for csv.DictWriter."""
     fps = analysis.fps or 0
+    shots = shot_set(settings)
     clip = Path(analysis.video.filename).stem or (
         analysis.path.name.replace(ANALYSIS_SUFFIX, "") if analysis.path else "")
     rows = []
@@ -500,7 +540,7 @@ def play_rows(analysis: Analysis) -> list[dict]:
             "num_players": len(p.players),
             "passes": p.passes,
             "outcome": p.outcome,
-            "ended_in_shot": "Yes" if p.outcome in SHOT_OUTCOMES else "No",
+            "ended_in_shot": "Yes" if p.outcome in shots else "No",
             "goal": "Yes" if p.outcome == GOAL else "No",
             "finisher": p.finisher,
             "under_pressure": "Yes" if p.under_pressure else "No",
@@ -511,7 +551,8 @@ def play_rows(analysis: Analysis) -> list[dict]:
     return rows
 
 
-def export_csv(analyses: list[Analysis], out_path: str | os.PathLike) -> int:
+def export_csv(analyses: list[Analysis], out_path: str | os.PathLike,
+               settings: dict | None = None) -> int:
     """Write plays.csv. Returns the number of rows written.
 
     utf-8-sig adds a byte-order mark so Excel reads accents/emoji correctly;
@@ -522,7 +563,7 @@ def export_csv(analyses: list[Analysis], out_path: str | os.PathLike) -> int:
         writer = csv.DictWriter(f, fieldnames=CSV_COLUMNS)
         writer.writeheader()
         for a in analyses:
-            for row in play_rows(a):
+            for row in play_rows(a, settings):
                 writer.writerow(row)
                 count += 1
     return count

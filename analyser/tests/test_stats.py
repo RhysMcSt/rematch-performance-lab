@@ -57,6 +57,19 @@ class TestStats(unittest.TestCase):
         self.assertEqual((top["count"], top["goals"]), (3, 1))  # grouped ignoring case/spaces
         self.assertEqual(s["missile_total"]["attempts"], 3)
 
+    def test_custom_outcomes_and_shots(self):
+        settings = st.normalise_settings({**SETTINGS, "outcomes": ["Goal", "Woodwork", "Cleared"],
+                                          "shot_outcomes": ["Woodwork"]})
+        a = clip(st.Play(0, 1, "Tiki-taka", passes=3, outcome="Woodwork"),
+                 st.Play(2, 3, "Tiki-taka", passes=5, outcome="Cleared"),
+                 st.Play(4, 5, "Tiki-taka", passes=1, outcome="Old removed outcome"),
+                 st.Play(6, 7, "Tiki-taka", passes=2, outcome="Goal"))
+        s = compute_stats([a], settings)
+        self.assertEqual(s["tiki"]["shot_pct"], 50.0)            # Woodwork + Goal
+        self.assertEqual(s["tiki"]["goal_pct"], 25.0)
+        cols = s["outcomes"]["columns"]
+        self.assertEqual(cols, ["Goal", "Woodwork", "Cleared", "Old removed outcome", "(no outcome)"])
+
     def test_empty(self):
         s = compute_stats([], SETTINGS)
         self.assertEqual(s["plays"], 0)

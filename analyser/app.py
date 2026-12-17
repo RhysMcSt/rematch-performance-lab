@@ -462,7 +462,7 @@ class App:
             initialfile=f"{self.video_path.stem}_plays.csv", defaultextension=".csv",
             filetypes=[("CSV", "*.csv")])
         if out:
-            n = export_csv([self.analysis], out)
+            n = export_csv([self.analysis], out, self.settings)
             self.set_status(f"Wrote {n} plays to {Path(out).name}")
 
     def export_csv_folder(self):
@@ -477,7 +477,7 @@ class App:
             title="Export plays.csv", initialdir=folder, initialfile="plays.csv",
             defaultextension=".csv", filetypes=[("CSV", "*.csv")])
         if out:
-            n = export_csv(analyses, out)
+            n = export_csv(analyses, out, self.settings)
             msg = f"Wrote {n} plays from {len(analyses)} clips to {Path(out).name}"
             if errors:
                 msg += f" ({len(errors)} unreadable file(s) skipped)"

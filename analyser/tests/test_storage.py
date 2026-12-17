@@ -122,6 +122,29 @@ class TestStorage(unittest.TestCase):
         self.assertEqual(missile["players"], "Rhys; Jenson")
         self.assertEqual(missile["notes"], 'near post, "clean"\nnew line')
 
+    def test_outcomes_settings(self):
+        s = st.load_settings(self.tmp / "none.json")
+        self.assertNotIn("Foul", s["outcomes"])
+        self.assertIn("Goal", s["outcomes"])
+        text = st.outcomes_to_text(s)
+        self.assertIn("Goal [shot]", text.splitlines())
+        self.assertIn("Intercepted", text.splitlines())
+        # round trip, with Goal missing and a shot flag typed in different case
+        outs, shots = st.outcomes_from_text("Cleared\nWoodwork [SHOT]\n\nKeeper claim [shot]")
+        self.assertEqual(outs, ["Cleared", "Woodwork", "Keeper claim"])
+        s2 = st.normalise_settings({"roster": ["A"], "play_types": [], "missile_spots": [],
+                                    "bookmark_labels": [], "outcomes": outs,
+                                    "shot_outcomes": shots + ["Not an outcome"]})
+        self.assertEqual(s2["outcomes"][0], "Goal")              # Goal is always kept, first
+        self.assertEqual(s2["shot_outcomes"], ["Goal", "Woodwork", "Keeper claim"])
+
+    def test_csv_uses_settings_shots(self):
+        a = st.Analysis(st.VideoInfo("c.mp4", 60.0, 100))
+        a.plays = [st.Play(0, 10, "Missile", "Dot", outcome="Woodwork"),
+                   st.Play(20, 30, "Missile", "Dot", outcome="Cleared")]
+        rows = st.play_rows(a, {"shot_outcomes": ["Woodwork"]})
+        self.assertEqual([r["ended_in_shot"] for r in rows], ["Yes", "No"])
+
     def test_load_folder_skips_broken(self):
         st.save_analysis(sample_analysis(), self.tmp / "a.analysis.json")
         sub = self.tmp / "sub"
