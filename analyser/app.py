@@ -7,6 +7,7 @@ This file builds the main window and wires the pieces together:
   tagging.py  play form, plays list, bookmarks list
   pitch.py    top-down pitch diagram
   exporting.py  frame + diagram PNG
+  stats.py    stats window across a folder of clips
   storage.py  data model, settings, saving, CSV
 
 The App object owns the current clip's Analysis (all plays, bookmarks and
@@ -26,7 +27,8 @@ from exporting import compose_review_png
 from pitch import PitchPanel
 from player import PlayerPanel, play_colour
 from storage import (APP_NAME, VIDEO_EXTENSIONS, Analysis, Bookmark, Play, VideoInfo,
-                     analysis_path_for, format_time, load_analysis, load_settings,
+                     analysis_path_for, export_csv, format_time, load_analysis,
+                     load_folder, load_settings,
                      normalise_settings, save_analysis, save_settings)
 from tagging import BookmarksList, PlaysList, PlayForm, ask_label
 from video import VideoError, VideoSource, write_clip
@@ -102,6 +104,8 @@ class App:
         f.add_command(label="Open video…", accelerator="Ctrl+O", command=self.ask_open_video)
         f.add_command(label="Save analysis", accelerator="Ctrl+S", command=self.save)
         f.add_separator()
+        f.add_command(label="Export plays.csv (this clip)…", command=self.export_csv_clip)
+        f.add_command(label="Export plays.csv (whole folder)…", command=self.export_csv_folder)
         f.add_command(label="Export frame + diagram as PNG…", accelerator="Ctrl+E",
                       command=self.export_png)
         f.add_command(label="Export selected play as .mp4…",
@@ -112,6 +116,10 @@ class App:
         f.add_separator()
         f.add_command(label="Quit", command=self.quit)
         m.add_cascade(label="File", menu=f)
+        st = tk.Menu(m, tearoff=0)
+        st.add_command(label="Stats for a folder of clips…", accelerator="Ctrl+T",
+                       command=self.open_stats)
+        m.add_cascade(label="Stats", menu=st)
         h = tk.Menu(m, tearoff=0)
         h.add_command(label="Keyboard shortcuts", command=self.show_help)
         m.add_cascade(label="Help", menu=h)
@@ -141,6 +149,7 @@ class App:
         r.bind_all("<Control-o>", lambda e: self.ask_open_video())
         r.bind_all("<Control-s>", lambda e: self.save())
         r.bind_all("<Control-e>", lambda e: self.export_png())
+        r.bind_all("<Control-t>", lambda e: self.open_stats())
         if sys.platform == "darwin":
             r.bind_all("<Command-o>", lambda e: self.ask_open_video())
             r.bind_all("<Command-s>", lambda e: self.save())
@@ -430,6 +439,49 @@ class App:
         self.mark_dirty()
         self.refresh_all()
         self.set_status("Play deleted")
+
+    # --- stats & CSV ---------------------------------------------------------
+
+    def open_stats(self):
+        from stats import StatsWindow
+        folder = self.video_path.parent if self.video_path else None
+        if folder is None:
+            d = filedialog.askdirectory(title="Folder with clips / analysis files")
+            if not d:
+                return
+            folder = d
+        # save first so the stats include what you just tagged
+        StatsWindow(self.root, folder, self.settings, before_load=lambda: self.save(quiet=True))
+
+    def export_csv_clip(self):
+        if self.analysis is None:
+            return
+        self.save(quiet=True)
+        out = filedialog.asksaveasfilename(
+            title="Export plays.csv", initialdir=str(self.video_path.parent),
+            initialfile=f"{self.video_path.stem}_plays.csv", defaultextension=".csv",
+            filetypes=[("CSV", "*.csv")])
+        if out:
+            n = export_csv([self.analysis], out)
+            self.set_status(f"Wrote {n} plays to {Path(out).name}")
+
+    def export_csv_folder(self):
+        self.save(quiet=True)
+        start = str(self.video_path.parent) if self.video_path else None
+        folder = filedialog.askdirectory(title="Folder of clips (sub-folders included)",
+                                         initialdir=start)
+        if not folder:
+            return
+        analyses, errors = load_folder(folder)
+        out = filedialog.asksaveasfilename(
+            title="Export plays.csv", initialdir=folder, initialfile="plays.csv",
+            defaultextension=".csv", filetypes=[("CSV", "*.csv")])
+        if out:
+            n = export_csv(analyses, out)
+            msg = f"Wrote {n} plays from {len(analyses)} clips to {Path(out).name}"
+            if errors:
+                msg += f" ({len(errors)} unreadable file(s) skipped)"
+            self.set_status(msg)
 
     # --- exports -------------------------------------------------------------
 
