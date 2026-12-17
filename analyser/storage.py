@@ -426,7 +426,8 @@ def load_folder(folder: str | os.PathLike) -> tuple[list[Analysis], list[str]]:
 
 # --- Settings ---------------------------------------------------------------
 
-SETTINGS_PATH = Path(__file__).with_name("settings.json")
+# settings.json lives next to app.py (set SOVEREIGN_SETTINGS to use another file).
+SETTINGS_PATH = Path(os.environ.get("SOVEREIGN_SETTINGS") or Path(__file__).with_name("settings.json"))
 
 
 def load_settings(path: Path = SETTINGS_PATH) -> dict:

@@ -21,7 +21,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from player import PlayerPanel, play_colour
 from storage import (APP_NAME, VIDEO_EXTENSIONS, Analysis, Bookmark, Play, VideoInfo,
-                     format_time, load_settings)
+                     analysis_path_for, format_time, load_analysis, load_settings,
+                     normalise_settings, save_analysis, save_settings)
 from tagging import BookmarksList, PlaysList, PlayForm, ask_label
 from video import VideoError, VideoSource
 
@@ -71,9 +72,15 @@ class App:
 
         self._build_menu()
         self._bind_keys()
+        root.protocol("WM_DELETE_WINDOW", self.quit)
 
+        # Open the clip given on the command line, or the last one used.
+        last = self.settings.get("last_video", "")
+        if not video_path and self.settings.get("reopen_last_clip") and last and Path(last).exists():
+            video_path = last
         if video_path:
             root.after(50, lambda: self.open_video(video_path))
+        self._schedule_autosave()
 
     # --- menu & keys -------------------------------------------------------
 
@@ -81,9 +88,15 @@ class App:
         m = tk.Menu(self.root)
         f = tk.Menu(m, tearoff=0)
         f.add_command(label="Open video…", accelerator="Ctrl+O", command=self.ask_open_video)
+        f.add_command(label="Save analysis", accelerator="Ctrl+S", command=self.save)
         f.add_separator()
-        f.add_command(label="Quit", command=self.root.destroy)
+        f.add_command(label="Settings (roster, play types, spots)…", command=self.open_settings)
+        f.add_separator()
+        f.add_command(label="Quit", command=self.quit)
         m.add_cascade(label="File", menu=f)
+        h = tk.Menu(m, tearoff=0)
+        h.add_command(label="Keyboard shortcuts", command=self.show_help)
+        m.add_cascade(label="Help", menu=h)
         self.root.config(menu=m)
 
     def _bind_keys(self):
@@ -108,6 +121,10 @@ class App:
         for seq, fn in keys.items():
             r.bind_all(seq, self._guard(fn))
         r.bind_all("<Control-o>", lambda e: self.ask_open_video())
+        r.bind_all("<Control-s>", lambda e: self.save())
+        if sys.platform == "darwin":
+            r.bind_all("<Command-o>", lambda e: self.ask_open_video())
+            r.bind_all("<Command-s>", lambda e: self.save())
         r.bind_all("<Escape>", lambda e: self.focus_main())
 
     def focus_main(self):
@@ -134,6 +151,8 @@ class App:
 
     def open_video(self, path):
         path = Path(path)
+        if self.analysis is not None:
+            self.save()  # don't lose work on the clip we are leaving
         self.set_status(f"Opening {path.name}…")
         self.root.update_idletasks()
         try:
@@ -143,15 +162,35 @@ class App:
             self.set_status("Could not open video")
             return
         self.video_path = path
-        self.analysis = Analysis(VideoInfo(path.name, source.fps, source.frame_count,
-                                           source.width, source.height))
+        info = VideoInfo(path.name, source.fps, source.frame_count, source.width, source.height)
+        apath = analysis_path_for(path)
+        loaded = ""
+        self.analysis = None
+        if apath.exists():
+            try:
+                self.analysis = load_analysis(apath)
+                loaded = (f" — loaded {len(self.analysis.plays)} plays, "
+                          f"{len(self.analysis.bookmarks)} key moments, "
+                          f"{len(self.analysis.diagrams)} diagrams")
+            except Exception as e:
+                # Keep the unreadable file (renamed) rather than overwrite it.
+                broken = apath.with_suffix(".broken.json")
+                apath.replace(broken)
+                messagebox.showwarning(APP_NAME, f"Could not read {apath.name} ({e}).\n"
+                                       f"It was renamed to {broken.name}; starting a fresh analysis.")
+        if self.analysis is None:
+            self.analysis = Analysis()
+        self.analysis.video = info       # always trust the real video for fps/length
+        self.analysis.path = apath
         self.dirty = False
+        self.settings["last_video"] = str(path)
+        self._save_settings_quietly()
         self.root.title(f"{APP_NAME} — {path.name}")
         self.form.clear()
+        self.player.load(source, start_frame=self.analysis.last_frame)
         self.refresh_all()
-        self.player.load(source)
         self.focus_main()
-        msg = f"Opened {path.name}: {source.frame_count} frames at {source.fps:.2f} fps"
+        msg = f"Opened {path.name}: {source.frame_count} frames at {source.fps:.2f} fps{loaded}"
         if not source.seek_ok:
             msg += "  —  this file has no seek index, so jumping backwards is slower"
         self.set_status(msg)
@@ -162,6 +201,70 @@ class App:
 
     def mark_dirty(self):
         self.dirty = True
+        self.root.title(f"{APP_NAME} — {self.video_path.name} *")
+
+    # --- saving ------------------------------------------------------------
+
+    def save(self, quiet: bool = False) -> bool:
+        """Write <clip>.analysis.json next to the video. Returns True if OK."""
+        if self.analysis is None:
+            return True
+        self.analysis.last_frame = self.player.current
+        try:
+            save_analysis(self.analysis)
+        except OSError as e:
+            self.set_status(f"Could NOT save {self.analysis.path}: {e}")
+            if not quiet:
+                messagebox.showerror(APP_NAME, f"Could not save the analysis:\n{e}")
+            return False
+        self.dirty = False
+        self.root.title(f"{APP_NAME} — {self.video_path.name}")
+        if not quiet:
+            self.set_status(f"Saved {self.analysis.path.name}")
+        return True
+
+    def _schedule_autosave(self):
+        ms = int(self.settings.get("autosave_seconds", 30)) * 1000
+        self.root.after(max(ms, 5000), self._autosave)
+
+    def _autosave(self):
+        if self.dirty and self.save(quiet=True):
+            self.set_status(f"Autosaved {self.analysis.path.name}")
+        self._schedule_autosave()
+
+    def _save_settings_quietly(self):
+        try:
+            save_settings(self.settings)
+        except OSError:
+            pass
+
+    def quit(self):
+        """Window closed: save everything, then exit."""
+        self.player.pause()
+        if self.analysis is not None and not self.save(quiet=True):
+            if not messagebox.askyesno(APP_NAME, "The analysis could not be saved. Quit anyway?"):
+                return
+        self._save_settings_quietly()
+        self.player.unload()
+        self.root.destroy()
+
+    # --- settings & help ---------------------------------------------------
+
+    def open_settings(self):
+        from settings_dialog import SettingsDialog
+        result = SettingsDialog(self.root, self.settings).result
+        self.focus_main()
+        if result is None:
+            return
+        self.settings.update(result)
+        normalise_settings(self.settings)
+        save_settings(self.settings)
+        self.form.settings = self.settings
+        self.refresh_all()
+        self.set_status("Settings saved")
+
+    def show_help(self):
+        messagebox.showinfo(APP_NAME, HELP_TEXT, parent=self.root)
 
     # --- refreshing the screen ---------------------------------------------
 
@@ -352,6 +455,30 @@ class App:
 
     def set_status(self, text: str):
         self.status.configure(text=text)
+
+
+HELP_TEXT = """Video
+  Right / Left        forward / back 1 frame
+  Shift + Right/Left  10 frames
+  Space               play / pause
+  Home / End          start / end of clip
+  Click/drag the timeline to scrub
+
+Tagging
+  I / O               start (in) / end (out) of a play
+  T / M               tiki-taka / missile
+  1 / 2 / 3           missile spot (Dot / D / Inner, order from Settings)
+  K                   key moment (bookmark) at this frame
+
+Pitch (see the pitch panel)
+  Click               place marker  ·  drag = move  ·  right-click = delete
+  Shift + drag        pass arrow (solid)
+  Ctrl/Alt + drag     run arrow (dashed)
+
+General
+  Ctrl+S              save now (it also autosaves every 30 s and on close)
+  Esc                 leave a text box so shortcuts work again
+"""
 
 
 def main():
