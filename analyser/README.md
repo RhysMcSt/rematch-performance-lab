@@ -158,7 +158,7 @@ a pass, how to word triggers). You can edit it there and press Save. It's stored
 
 ### Settings
 
-**File > Settings** edits the roster (default Rhys, Jenson, Gstebbs, Figure, JC),
+**File > Settings** edits the roster (default JC, Jensen, Rhys, Scott, Pichon),
 play types, outcomes, missile spots and key-moment labels. They're stored in
 `settings.json` next to `app.py`. The order of the missile spots sets the
 1/2/3… keys. "Tiki-taka" and "Missile" always stay in the play types because the
@@ -222,7 +222,7 @@ A "shot" is any outcome you flagged `[shot]` in Settings (plus Goal).
   "video": {"filename": "clip.mp4", "fps": 60.0, "frame_count": 3600, "width": 1920, "height": 1080},
   "plays": [{"id": "…", "start_frame": 119, "end_frame": 159, "start_time_s": 1.983,
              "play_type": "Missile", "missile_spot": "Dot", "trigger": "High ball from CDM",
-             "players": ["Rhys", "Jenson"], "passes": 1, "outcome": "Goal",
+             "players": ["Rhys", "Jensen"], "passes": 1, "outcome": "Goal",
              "finisher": "Rhys", "under_pressure": false, "notes": ""}],
   "bookmarks": [{"id": "…", "frame": 140, "time_s": 2.333, "label": "first touch"}],
   "diagrams": [{"frame": 140, "time_s": 2.333,

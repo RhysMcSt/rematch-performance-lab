@@ -13,7 +13,7 @@ person receives the ball.
 
 ## Trigger / cue wording
 Use player names and the pass type, for example:
-"Lob pass to Jenson from JC"
+"Lob pass to Jensen from JC"
 
 (The Trigger box remembers earlier wording. Pick from its drop-down instead of
 retyping, so the same cue is always spelt the same way in the stats.)

@@ -75,7 +75,7 @@ DEFAULT_SPOT_POSITIONS = {
 }
 
 DEFAULT_SETTINGS = {
-    "roster": ["Rhys", "Jenson", "Gstebbs", "Figure", "JC"],
+    "roster": ["JC", "Jensen", "Rhys", "Scott", "Pichon"],
     "play_types": ["Tiki-taka", "Missile", "Counter", "Other"],
     "outcomes": DEFAULT_OUTCOMES,
     "shot_outcomes": DEFAULT_SHOT_OUTCOMES,

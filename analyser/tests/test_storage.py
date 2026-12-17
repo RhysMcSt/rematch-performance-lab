@@ -43,6 +43,8 @@ class TestStorage(unittest.TestCase):
     def test_initials(self):
         self.assertEqual(st.initials_for(["Rhys", "Jenson", "Gstebbs", "Figure", "JC"]),
                          {"Rhys": "R", "Jenson": "J", "Gstebbs": "G", "Figure": "F", "JC": "JC"})
+        self.assertEqual(st.initials_for(["JC", "Jensen", "Rhys", "Scott", "Pichon"]),
+                         {"JC": "JC", "Jensen": "J", "Rhys": "R", "Scott": "S", "Pichon": "P"})
         self.assertEqual(st.initials_for(["Jack", "Joe"]), {"Jack": "Ja", "Joe": "Jo"})
 
     def test_analysis_path(self):
@@ -103,6 +105,8 @@ class TestStorage(unittest.TestCase):
         self.assertIn("Missile", s["play_types"])
         self.assertIn("Tiki-taka", s["play_types"])
         self.assertEqual(s["missile_spots"], ["Dot", "D", "Inner"])
+        self.assertEqual(st.load_settings(self.tmp / "missing.json")["roster"],
+                         ["JC", "Jensen", "Rhys", "Scott", "Pichon"])
 
     def test_csv(self):
         a = sample_analysis()
