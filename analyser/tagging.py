@@ -24,7 +24,8 @@ class ScrollFrame(ttk.Frame):
 
     def __init__(self, master):
         super().__init__(master)
-        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0)
+        # small requested height: the frame takes whatever space it is given
+        self.canvas = tk.Canvas(self, highlightthickness=0, borderwidth=0, height=120)
         bar = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
         self.inner = ttk.Frame(self.canvas)
         self.inner.bind("<Configure>",

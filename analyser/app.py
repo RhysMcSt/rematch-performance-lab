@@ -5,7 +5,9 @@ This file builds the main window and wires the pieces together:
   player.py   video picture, timeline and transport buttons
   video.py    frame-accurate reading with OpenCV
   tagging.py  play form, plays list, bookmarks list
-  storage.py  data model, settings, saving
+  pitch.py    top-down pitch diagram
+  exporting.py  frame + diagram PNG
+  storage.py  data model, settings, saving, CSV
 
 The App object owns the current clip's Analysis (all plays, bookmarks and
 diagrams). Panels never change it directly: they call back into App methods,
@@ -15,16 +17,19 @@ which change the data, mark it "dirty" (unsaved) and refresh what is on screen.
 from __future__ import annotations
 
 import sys
+import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
+from exporting import compose_review_png
+from pitch import PitchPanel
 from player import PlayerPanel, play_colour
 from storage import (APP_NAME, VIDEO_EXTENSIONS, Analysis, Bookmark, Play, VideoInfo,
                      analysis_path_for, format_time, load_analysis, load_settings,
                      normalise_settings, save_analysis, save_settings)
 from tagging import BookmarksList, PlaysList, PlayForm, ask_label
-from video import VideoError, VideoSource
+from video import VideoError, VideoSource, write_clip
 
 # Widgets where the keyboard is used for typing: global shortcuts are ignored
 # while one of these has focus (press Esc to leave the field).
@@ -54,8 +59,13 @@ class App:
         self.side = ttk.PanedWindow(self.split, orient="vertical")
         self.split.add(self.side, weight=2)
 
+        self.pitch = PitchPanel(self.side, self.settings, get_analysis=lambda: self.analysis,
+                                get_frame=lambda: self.player.current,
+                                on_changed=self.diagram_changed, goto=self.player.goto,
+                                on_export=self.export_png, focus_main=self.focus_main)
+        self.side.add(self.pitch, weight=3)
         self.tabs = ttk.Notebook(self.side)
-        self.side.add(self.tabs, weight=1)
+        self.side.add(self.tabs, weight=2)
         self.form = PlayForm(self.tabs, self.settings, fps_getter=lambda: self.fps,
                              on_save=self.save_play, on_clear=self.clear_draft,
                              on_delete=self.delete_play, on_change=self.refresh_marks,
@@ -66,6 +76,8 @@ class App:
         self.bookmarks_list = BookmarksList(self.tabs, on_select=self.select_bookmark,
                                             on_rename=self.rename_bookmark,
                                             on_delete=self.delete_bookmark)
+        # start with the pitch taking ~55% of the side panel's height
+        root.after(150, lambda: self.side.sashpos(0, int(self.side.winfo_height() * 0.55)))
         self.tabs.add(self.form, text="Play")
         self.tabs.add(self.plays_list, text="Plays")
         self.tabs.add(self.bookmarks_list, text="Key moments")
@@ -89,6 +101,12 @@ class App:
         f = tk.Menu(m, tearoff=0)
         f.add_command(label="Open video…", accelerator="Ctrl+O", command=self.ask_open_video)
         f.add_command(label="Save analysis", accelerator="Ctrl+S", command=self.save)
+        f.add_separator()
+        f.add_command(label="Export frame + diagram as PNG…", accelerator="Ctrl+E",
+                      command=self.export_png)
+        f.add_command(label="Export selected play as .mp4…",
+                      command=lambda: self.export_play_clip(self.plays_list.selected_id()
+                                                            or self.form.editing_id))
         f.add_separator()
         f.add_command(label="Settings (roster, play types, spots)…", command=self.open_settings)
         f.add_separator()
@@ -122,6 +140,7 @@ class App:
             r.bind_all(seq, self._guard(fn))
         r.bind_all("<Control-o>", lambda e: self.ask_open_video())
         r.bind_all("<Control-s>", lambda e: self.save())
+        r.bind_all("<Control-e>", lambda e: self.export_png())
         if sys.platform == "darwin":
             r.bind_all("<Command-o>", lambda e: self.ask_open_video())
             r.bind_all("<Command-s>", lambda e: self.save())
@@ -260,6 +279,8 @@ class App:
         normalise_settings(self.settings)
         save_settings(self.settings)
         self.form.settings = self.settings
+        self.pitch.settings = self.settings
+        self.pitch.refresh_settings()
         self.refresh_all()
         self.set_status("Settings saved")
 
@@ -309,6 +330,11 @@ class App:
         lines = [self.describe_play(p, a.play_number(p)) for p in a.plays_at(frame)]
         lines += ["★ " + b.label for b in a.bookmarks if b.frame == frame]
         self.player.set_overlay("\n".join(lines))
+        self.pitch.show_frame(frame)
+
+    def diagram_changed(self):
+        self.mark_dirty()
+        self.refresh_marks()
 
     # --- tagging -----------------------------------------------------------
 
@@ -405,8 +431,72 @@ class App:
         self.refresh_all()
         self.set_status("Play deleted")
 
+    # --- exports -------------------------------------------------------------
+
+    def export_png(self):
+        """Current frame (full resolution) + its diagram, side by side."""
+        if self.analysis is None or self.player.source is None:
+            return
+        self.player.pause()
+        frame = self.player.current
+        a = self.analysis
+        diagram = a.diagrams.get(frame)
+        sub = [self.describe_play(p, a.play_number(p)) for p in a.plays_at(frame)]
+        sub += ["★ " + b.label for b in a.bookmarks if b.frame == frame]
+        if diagram is None:
+            sub.append("(no diagram on this frame)")
+        default = f"{self.video_path.stem}_f{frame:05d}.png"
+        out = filedialog.asksaveasfilename(
+            title="Export frame + diagram", initialdir=str(self.video_path.parent),
+            initialfile=default, defaultextension=".png", filetypes=[("PNG image", "*.png")])
+        self.focus_main()
+        if not out:
+            return
+        import cv2
+        rgb = cv2.cvtColor(self.player.source.get_full_frame(frame), cv2.COLOR_BGR2RGB)
+        img = compose_review_png(
+            rgb, diagram, self.settings.get("spot_positions", {}),
+            title=f"{self.video_path.stem}  ·  frame {frame}  ·  {format_time(frame / self.fps)}",
+            subtitle="   ".join(sub), half=self.pitch.half.get())
+        img.save(out)
+        self.set_status(f"Exported {Path(out).name}")
+
     def export_play_clip(self, play_id):
-        messagebox.showinfo(APP_NAME, "Clip export arrives in a later step.", parent=self.root)
+        """Write a play's frames to their own .mp4 (in a background thread)."""
+        play = self.find_play(play_id)
+        if play is None:
+            messagebox.showinfo(APP_NAME, "Select a play in the Plays list first.", parent=self.root)
+            return
+        n = self.analysis.play_number(play)
+        name = f"{self.video_path.stem}_play{n:02d}_{play.play_type}".replace(" ", "_")
+        out = filedialog.asksaveasfilename(
+            title="Export play as .mp4", initialdir=str(self.video_path.parent),
+            initialfile=name + ".mp4", defaultextension=".mp4", filetypes=[("MP4 video", "*.mp4")])
+        self.focus_main()
+        if not out:
+            return
+        state = {"progress": 0.0, "done": False, "error": None, "frames": 0}
+
+        def work():  # runs in the background: no Tk calls in here
+            try:
+                state["frames"] = write_clip(str(self.video_path), out, play.start_frame,
+                                             play.end_frame,
+                                             progress=lambda f: state.update(progress=f))
+            except Exception as e:
+                state["error"] = e
+            state["done"] = True
+
+        def poll():  # runs on the Tk thread, checks how the worker is doing
+            if not state["done"]:
+                self.set_status(f"Exporting {Path(out).name}… {state['progress'] * 100:.0f}%")
+                self.root.after(200, poll)
+            elif state["error"]:
+                messagebox.showerror(APP_NAME, f"Clip export failed: {state['error']}")
+            else:
+                self.set_status(f"Exported {Path(out).name} ({state['frames']} frames, no audio)")
+
+        threading.Thread(target=work, daemon=True).start()
+        poll()
 
     # --- bookmarks ---------------------------------------------------------
 
