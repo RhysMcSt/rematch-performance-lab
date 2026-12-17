@@ -7,3 +7,5 @@ settings.json
 *.png
 plays.csv
 !docs/*.png
+analyser_error.log
+sovereign.ico

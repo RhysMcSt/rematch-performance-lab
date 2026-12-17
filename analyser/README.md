@@ -31,6 +31,19 @@ You need **Python 3.11 or newer**.
 
 Requirements: `opencv-python`, `Pillow` and (optional, for charts) `matplotlib`.
 
+## Start it without the command window (Windows)
+
+1. Double-click **`SovereignAnalyser.pyw`**. It opens the app with no black window.
+2. For a desktop icon, run this **once** from the `analyser` folder:
+   ```
+   py make_desktop_shortcut.py
+   ```
+   A "Sovereign Analyser" shortcut appears on your desktop. If you move the
+   `analyser` folder later, run that command again.
+
+If the app doesn't start, the error is shown in a message box and saved to
+`analyser_error.log`.
+
 ## Run
 
 ```
