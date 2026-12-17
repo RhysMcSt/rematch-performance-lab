@@ -6,3 +6,4 @@ settings.json
 *.webm
 *.png
 plays.csv
+!docs/*.png

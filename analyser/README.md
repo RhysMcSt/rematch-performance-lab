@@ -6,6 +6,8 @@ Sovereign's two main strategies: **tiki-taka** and **missile** (Dot / D / Inner)
 
 Everything is manual and offline. There is no tracking, no AI and no account.
 
+![The analyser with a tagged missile play and a pitch diagram](docs/screenshot.png)
+
 ---
 
 ## Install (one time)
